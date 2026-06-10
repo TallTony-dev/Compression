@@ -1,0 +1,3 @@
+Here's a little text compression algorithm I made just to learn more about how they work.
+It uses an llm and huffman encoding with '0' mapped to fallback to an llm prediction of what should come next.
+Its not the best ever but its pretty good and in some texts, matches google's brotli (though is far more expensive due to llms). Aside from that though it compresses text quite well, especially smaller snippets, and losslessly of course. I found it quite fun to work on for the couple days it took and learned a good bit too.
