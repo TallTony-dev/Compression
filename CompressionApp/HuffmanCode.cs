@@ -1,5 +1,3 @@
-
-
 using System.Collections;
 
 public class HuffmanCode
@@ -9,6 +7,7 @@ public class HuffmanCode
 
     public HuffmanCode(string canonEncoding)
     {
+        Console.WriteLine($"Creating huffman tree with {canonEncoding}");
         canonEncoding = canonEncoding.TrimEnd('\n');
         top1 = new HuffmanTreeNode(canonEncoding.AsMemory(), 1);
     }
@@ -26,7 +25,7 @@ public class HuffmanCode
     {
         bitsTaken = startIndex;
         char result = top1.DecodeNext(encoded, startIndex, ref bitsTaken);
-        bitsTaken -= startIndex; // Calculate actual bits consumed
+        bitsTaken -= startIndex;
         return result;
     }
 
@@ -36,18 +35,22 @@ public class HuffmanCode
     /// </summary>
     public static string GetCanonEncoding(string text)
     {
-        int[] freqs = new int[128];
+        var freqs = new Dictionary<char, int>();
         foreach (char c in text)
         {
-            if (c < 128) freqs[c]++;
+            if (!freqs.ContainsKey(c))
+            {
+                freqs[c] = 0;
+            }
+            freqs[c]++;
         }
         //LLM: sort freqs (I had my own, worse implementation previously)
         var sorted = freqs
-            .Select((cnt, index) => (cnt, rep: (char)index))
-            .Where(t => t.cnt > 0)
-            .OrderByDescending(t => t.cnt)
-            .ThenBy(t => t.rep) // Tie-breaker: sort by character ascending
-            .Select(t => t.rep).ToArray();
+        .Select(kvp => (cnt: kvp.Value, rep: kvp.Key))
+        .OrderByDescending(t => t.cnt)
+        .ThenBy(t => t.rep) // Tie-breaker: sort by character ascending
+        .Select(t => t.rep)
+        .ToArray();
 
         return new string(sorted) + '\n';
         //the representation of chars is given in order in the top of the file as a string

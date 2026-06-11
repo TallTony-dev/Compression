@@ -13,8 +13,8 @@ public class Program
     public static async Task Main()
     {
         //if u wanna use this then just change these to be your local paths
-        //string modelPath = @"/Users/tonyabbass/Projects/Compression/CompressionApp/models/smollm2-360m.gguf";
-        string modelPath = @"/Users/tonyabbass/Projects/Compression/CompressionApp/models/all-MiniLM-L6-v2-ggml-model-f16.gguf";
+        string modelPath = @"/Users/tonyabbass/Projects/Compression/CompressionApp/models/smollm2-360m.gguf";
+        //string modelPath = @"/Users/tonyabbass/Projects/Compression/CompressionApp/models/SmolLM2-135M.Q4_1.gguf";
         CompressionAlgo algo = new(modelPath);
 
         string? prompt;

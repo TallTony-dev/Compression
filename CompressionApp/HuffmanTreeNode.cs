@@ -24,23 +24,26 @@ public class HuffmanTreeNode
         if (canonEncoding.Length == 1)
         {
             Representation = canonEncoding.Span[0]; 
+            //Console.WriteLine($"Created leaf at depth {currentDepth} with rep {Representation}");
         }
         else if (canonEncoding.Length == 2) 
         {
             child0 = new (canonEncoding.Slice(0, 1));
+            //Console.WriteLine($"Created leaf at depth {currentDepth + 1} with rep {canonEncoding.Slice(0, 1)}");
             child1 = new (canonEncoding.Slice(1, 1));
+            //Console.WriteLine($"Created leaf at depth {currentDepth + 1} with rep {canonEncoding.Slice(1, 1)}");
         }
         else
         {
             int splitIndex;
             if (currentDepth < 3) {
-                splitIndex = canonEncoding.Length / 4;
+                splitIndex = Math.Max(1, canonEncoding.Length / 4);
             }
             else if (currentDepth < 7) {
-                splitIndex = canonEncoding.Length / 3;
+                splitIndex = Math.Max(1, canonEncoding.Length / 3);
             }
             else {
-                splitIndex = canonEncoding.Length / 2;
+                splitIndex = Math.Max(1, canonEncoding.Length / 2);
             }
 
             child0 = new (canonEncoding.Slice(0, splitIndex), currentDepth + 1);
