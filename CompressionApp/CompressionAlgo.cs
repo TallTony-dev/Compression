@@ -11,7 +11,7 @@ public class CompressionAlgo
 {
     StatelessExecutor executor;
     LLamaWeights model;
-    LLamaContext context;
+    BatchedExecutor batchedExecutor;
     InferenceParams inferenceParams = new InferenceParams()
     {
         MaxTokens = 1,   
@@ -21,41 +21,89 @@ public class CompressionAlgo
             TopP = 1.0f 
         }
     };
+    ModelParams parameters;
 
     public CompressionAlgo(string modelPath)
     {
         NativeLogConfig.llama_log_set((level, message) => { });
-        var parameters = new ModelParams(modelPath)
+        parameters = new ModelParams(modelPath)
         {
             ContextSize = 128,
             GpuLayerCount = 0   // Set to a higher number to offload to GPU if available
         };
         model = LLamaWeights.LoadFromFile(parameters);
-        context = model.CreateContext(parameters);
         executor = new StatelessExecutor(model, parameters);
+        batchedExecutor = new BatchedExecutor(model, parameters);
     }
 
+
+    private async Task<List<string>> GetNextToken(string str, bool logging = false)
+    {
+        if (str.Length > 128)
+        {
+            str = str.Substring(str.Length - 128);
+        }
+        var context = model.CreateContext(parameters);
+        var tokens = context.Tokenize(str, addBos: true);
+
+        var batch = new LLamaBatch();
+
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            bool isLastToken = (i == tokens.Length - 1);
+            batch.Add(tokens[i], i, LLamaSeqId.Zero, isLastToken);
+        }
+        context.NativeHandle.Decode(batch);
+
+        var logits = context.NativeHandle.GetLogitsIth(batch.TokenCount - 1);
+
+        var tokenDataArray = LLamaTokenDataArray.Create(logits);
+        tokenDataArray.Softmax();
+        //tokenDataArray.Data.Span.Sort((a, b) => b.Probability.CompareTo(a.Probability));
+        //string s = (tokenDataArray.Data.Span[0].ID);
+
+        //LLM: test logging for now
+        //TODO: remove
+        if (logging) Console.WriteLine($"Top 5 predicted next tokens for: \"{str}\"");
+        if (logging) Console.WriteLine(new string('-', 60));
+        StreamingTokenDecoder decoder = new(context);
+
+        List<string> candidateStrings = new(4);
+        for (int i = 0; i < 4; i++)
+        {
+            var candidate = tokenDataArray.Data.Span[i];
+            
+            decoder.Add(candidate.ID);
+            string tokenStr = decoder.Read();
+            candidateStrings.Add(tokenStr);
+            if (logging) Console.WriteLine($"Token: '{tokenStr}' (ID: {candidate.ID}) - Probability: {candidate.Probability:P4}");
+        }
+        return candidateStrings;
+    }
 
     public async Task<string> EncodeString(string str) {
         int inferCount = 0;
         string encodedText = str.Substring(0,1);
-
+        string textSeen = str.Substring(0,1);
         string failedText = str.Substring(0,1);
 
         int currentCharInd = 1;
         while (currentCharInd < str.Length)
         {
             Console.WriteLine($"{(float)currentCharInd / (float)str.Length * 100}% done");
-            IAsyncEnumerable<string> strings = executor.InferAsync(encodedText, inferenceParams);
             
-            string? s = await strings.FirstOrDefaultAsync();
-            if (!string.IsNullOrEmpty(s) && (s.Length + currentCharInd <= str.Length) &&
-            s == str.Substring(currentCharInd, s.Length))
+            List<string> candidateStrings = await GetNextToken(textSeen);
+
+            string? match;
+            if ((match = candidateStrings.Find(t => t.Length + currentCharInd <= str.Length && 
+            t.Length > 0 &&
+            t == str.Substring(currentCharInd, t.Length))) != null)
             {
-                //mark inference
-                currentCharInd += s.Length;
-                encodedText += (char)0x16;
+                //mark successful inference
+                currentCharInd += match.Length;
+                encodedText += (char)(0x1C + candidateStrings.IndexOf(match));
                 inferCount++;
+                textSeen += match;
                 continue;
             }
             else
@@ -63,12 +111,14 @@ public class CompressionAlgo
                 //default encoding for a char
                 string next = str.Substring(currentCharInd,1);
                 encodedText += next;
+                textSeen += next;
                 currentCharInd++;
-
+                
                 failedText += next;
             }
 
         }
+        Console.WriteLine($"Failed: {failedText}");
         string canonEncoding = HuffmanCode.GetCanonEncoding(failedText);
         HuffmanCode huffman = new(canonEncoding);
         Console.WriteLine($"Huffman header: {canonEncoding}");
@@ -77,9 +127,13 @@ public class CompressionAlgo
 
         int bitArrInd = 0;
         foreach (char s in encodedText) {
-            if (s == 0x16) {
+            if (s >= 0x1C && s <= 0x1F) {
+                char predIndex = (char)(s - 0x1C); //0,1,2,3
+                //000 encodes first, 001 second, 010 third, 011 fourth
                 bitArr[bitArrInd] = false;
-                bitArrInd++;
+                bitArr[bitArrInd + 1] = (predIndex & 2) != 0;
+                bitArr[bitArrInd + 2] = (predIndex & 1) != 0;
+                bitArrInd += 3;
             }
             else {
                 UInt32 u = huffman.GetHuffmanEncoding(s);
@@ -154,10 +208,18 @@ public class CompressionAlgo
             }
             else {
                 //if its a zero, then infer
-                IAsyncEnumerable<string> strings = executor.InferAsync(decodedText, inferenceParams);
-                string? s = await strings.FirstOrDefaultAsync();
-                decodedText += s;
-                bitArrInd++;
+                List<string> options = await GetNextToken(decodedText);
+                int ind = 0;
+                if (bits[bitArrInd + 1])
+                {
+                    ind += 2;
+                }
+                if (bits[bitArrInd + 2])
+                {
+                    ind += 1;
+                }
+                decodedText += options[ind];
+                bitArrInd += 3;
             }
         }
 
